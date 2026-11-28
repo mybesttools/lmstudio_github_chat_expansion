@@ -71,7 +71,7 @@ export class BackendProcess {
 
     child.on('exit', (code, signal) => {
       this.logger.error(`[Backend] process exited (code=${code}, signal=${signal})`);
-      const error = new Error(`LM Studio backend process exited unexpectedly (code=${code}, signal=${signal}). Make sure the .NET 8 runtime is installed and reload the window to restart it.`);
+      const error = new Error(`GitHub Chat Expansion backend process exited unexpectedly (code=${code}, signal=${signal}). Make sure the .NET 8 runtime is installed and reload the window to restart it.`);
       for (const pending of this.pendingResults.values()) pending.reject(error);
       for (const pending of this.pendingStreams.values()) pending.onError(error);
       this.pendingResults.clear();
@@ -136,7 +136,7 @@ export class BackendProcess {
 
   private send(id: string, method: string, params?: unknown): void {
     if (!this.child) {
-      throw new Error('LM Studio backend process is not running.');
+      throw new Error('GitHub Chat Expansion backend process is not running.');
     }
     this.child.stdin.write(`${JSON.stringify({ id, method, params })}\n`);
   }

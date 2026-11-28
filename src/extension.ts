@@ -133,12 +133,12 @@ export async function activate(context: vscode.ExtensionContext) {
   extensionContext = context;
 
   // Create output channel for logging
-  outputChannel = vscode.window.createOutputChannel('LM Studio Provider');
+  outputChannel = vscode.window.createOutputChannel('GitHub Chat Expansion');
   context.subscriptions.push(outputChannel);
 
   const logger = new Logger(outputChannel);
 
-  logger.info(`LM Studio Copilot Provider is activating... v${context.extension.packageJSON.version}`);
+  logger.info(`GitHub Chat Expansion is activating... v${context.extension.packageJSON.version}`);
   if (logger.shouldShow) {
     outputChannel.show(true);
   }
@@ -177,9 +177,9 @@ export async function activate(context: vscode.ExtensionContext) {
     await backend.start();
     await backend.configure(buildBackendConfig());
   } catch (error) {
-    logger.error(`❌ Failed to start LM Studio backend process: ${error}`);
+    logger.error(`❌ Failed to start GitHub Chat Expansion backend process: ${error}`);
     vscode.window.showErrorMessage(
-      `Failed to start the LM Studio backend process. Make sure the .NET 8 runtime is installed. (${error})`
+      `Failed to start the GitHub Chat Expansion backend process. Make sure the .NET 8 runtime is installed. (${error})`
     );
   }
 
@@ -192,7 +192,7 @@ export async function activate(context: vscode.ExtensionContext) {
     logger.info(`✅ Provider registered successfully with vendor: ${PROVIDER_VENDOR_ID}`);
   } catch (error) {
     logger.error(`❌ Failed to register provider: ${error}`);
-    vscode.window.showErrorMessage(`Failed to register LM Studio provider: ${error}`);
+    vscode.window.showErrorMessage(`Failed to register GitHub Chat Expansion provider: ${error}`);
   }
 
   // Register all LM tools (terminal, read_file, write_file, list_directory, search_files)
@@ -203,7 +203,7 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand(COMMAND_REFRESH_MODELS, async () => {
       logger.info('Refreshing models...');
       await provider?.refreshModels();
-      vscode.window.showInformationMessage('LM Studio models refreshed');
+      vscode.window.showInformationMessage('Chat Expansion models refreshed');
       await reviewSuggestedModelConfig(false, logger);
     })
   );
@@ -219,10 +219,10 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand(COMMAND_CHECK_CONNECTION, async () => {
       const connected = (await backend?.checkConnection()) ?? false;
       if (connected) {
-        vscode.window.showInformationMessage('✅ Connected to LM Studio server');
+        vscode.window.showInformationMessage('✅ Connected to model server');
         logger.info('✅ Connection check: OK');
       } else {
-        vscode.window.showErrorMessage('❌ Cannot connect to LM Studio server. Make sure it is running.');
+        vscode.window.showErrorMessage('❌ Cannot connect to the model server. Make sure it is running and the server URL and API key are correct.');
         logger.error('❌ Connection check: FAILED');
       }
     })
@@ -256,7 +256,7 @@ export async function activate(context: vscode.ExtensionContext) {
   // shown once ever — see reviewSuggestedModelConfig's `auto` handling.
   await reviewSuggestedModelConfig(false, logger, true);
 
-  logger.info(`LM Studio Copilot Provider activated v${context.extension.packageJSON.version}`);
+  logger.info(`GitHub Chat Expansion activated v${context.extension.packageJSON.version}`);
 }
 
 export function deactivate() {

@@ -83,7 +83,7 @@ public sealed class ChatOrchestrator
         Log("Refreshing models...");
         if (!await _client.CheckConnectionAsync())
         {
-            Warn($"Cannot reach the LM Studio server at {_getConfig().ServerUrl}; skipping model refresh.");
+            Warn($"Cannot reach the model server at {_getConfig().ServerUrl}; skipping model refresh.");
             _availableModels = new();
             return;
         }
@@ -96,7 +96,7 @@ public sealed class ChatOrchestrator
             .ToList();
 
         Log(_availableModels.Count == 0
-            ? "No models available from LM Studio"
+            ? "No models available from the model server"
             : $"Found {_availableModels.Count} model(s): {string.Join(", ", _availableModels.Select(m => m.Id))}");
     }
 
@@ -142,7 +142,7 @@ public sealed class ChatOrchestrator
         return new AdvertisedModel
         {
             Id = AutoModelId,
-            Name = "LM Studio Auto",
+            Name = "Chat Expansion Auto",
             MaxInputTokens = maxCtx > 0 ? maxCtx : config.MaxInputTokens,
             MaxOutputTokens = config.MaxOutputTokens,
             LmstudioModelId = AutoModelId,
@@ -367,7 +367,7 @@ public sealed class ChatOrchestrator
         var profiles = string.Join('\n', keys.Select(k => $"- \"{k}\": {TaskProfileDescriptions[k]}"));
 
         var prompt = string.Join('\n',
-            "You are configuring per-task model routing for a coding assistant connected to a local LM Studio server.",
+            "You are configuring per-task model routing for a coding assistant connected to a local model server.",
             "Available models:",
             catalog,
             "",
@@ -503,7 +503,7 @@ public sealed class ChatOrchestrator
         if (_availableModels.Count == 0) return null;
         if (!await _client.CheckConnectionAsync())
         {
-            Warn($"Cannot reach the LM Studio server at {_getConfig().ServerUrl}; skipping task-profile config suggestion.");
+            Warn($"Cannot reach the model server at {_getConfig().ServerUrl}; skipping task-profile config suggestion.");
             return null;
         }
 
@@ -855,7 +855,7 @@ public sealed class ChatOrchestrator
         {
             if (!await _client.CheckConnectionAsync())
             {
-                throw new Exception($"Cannot reach the LM Studio server at {_getConfig().ServerUrl}; LM Studio Auto cannot classify or route this request. Make sure LM Studio is running.");
+                throw new Exception($"Cannot reach the model server at {_getConfig().ServerUrl}; Chat Expansion Auto cannot classify or route this request. Make sure the server is running.");
             }
             (modelId, autoNote) = await ResolveAutoModelIdAsync(request.Messages, availableTools, ct);
         }
@@ -871,7 +871,7 @@ public sealed class ChatOrchestrator
         var ready = await _client.EnsureModelLoadedAsync(modelId, requiredContextLength);
         if (!ready)
         {
-            throw new Exception($"LM Studio could not load the selected model: {modelId}");
+            throw new Exception($"The model server could not load the selected model: {modelId}");
         }
 
         // ensureModelLoaded may have unloaded/reloaded the model with a different context
@@ -975,10 +975,10 @@ public sealed class ChatOrchestrator
             var displayName = backingModel != null ? GetDisplayName(backingModel) : selected.Name;
             var loadedContext = GetEffectiveContextLength(backingModel);
             throw new Exception(string.Join('\n',
-                $"LM Studio closed the connection without returning any content for {displayName}.",
+                $"The model server closed the connection without returning any content for {displayName}.",
                 $"This request was estimated at ~{messageTokens:N0} tokens against a loaded context of {(loadedContext > 0 ? loadedContext.ToString("N0") : "unknown")} tokens.",
                 "",
-                "To fix this in LM Studio:",
+                "To fix this in LM Studio (other servers: raise the model's context/max length in the server's settings):",
                 $"1. Eject/unload {displayName} (Developer tab, or the model dropdown in the chat sidebar).",
                 $"2. Reload it and raise \"Context Length\" (n_ctx) in the load settings — set it well above {messageTokens:N0} tokens, e.g. round up to the next power of 2 your hardware/VRAM can hold (8192 -> 16384 -> 32768, etc.).",
                 "3. If loading via the API/CLI, pass a larger contextLength in the load request instead of relying on the default.",

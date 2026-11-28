@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.4.0] - 2026-11-28
+
+### Added
+
+Support for OpenAI-compatible servers such as oMLX, Ollama, vLLM, llama.cpp server and mlx-lm. When the configured server has no LM Studio native API (`/api/v1/models` returns 404), the extension falls back to `/v1/models` for discovery and leaves model loading to the server. It reads context length from `max_model_len`/`context_length` when the server reports it, and skips embedding, reranker and audio models. A 401 from the server is now logged as an API-key problem.
+
+### Changed
+
+The extension is now called **GitHub Chat Expansion**. Its Marketplace ID and setting keys (`lmstudio-copilot-expansion.*`) are unchanged, so existing installs update in place and keep their settings. Commands, the output channel, the model-picker group and the auto-routing entry ("Chat Expansion Auto") now use the new name, and setting descriptions no longer assume LM Studio.
+
 ## [1.3.2] - 2026-07-31
 
 ### Fixed

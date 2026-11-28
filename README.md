@@ -1,10 +1,8 @@
-# LM Studio Copilot Expansion by MyBestTools
+# GitHub Chat Expansion by MyBestTools
 
-Run local LM Studio models inside VS Code Copilot Chat with streaming responses and tool calling.
+Run local models inside VS Code Copilot Chat with streaming responses and tool calling — from LM Studio or any OpenAI-compatible server (oMLX, Ollama, vLLM, llama.cpp server, mlx-lm, ...).
 
-This extension uses the LM Studio HTTP API only. Whether your LM Studio server runs on the same machine or on a remote host, the connection flow is the same: point the extension at the server URL and use the models exposed by that API.
-
-Install LM Studio Copilot Expansion by MyBestTools from the VS Code Marketplace when this edition is published.
+Formerly *LM Studio Copilot Expansion*. Existing installs update in place and keep their settings: setting keys still use the `lmstudio-copilot-expansion.` prefix.
 
 ## What it does
 
@@ -32,11 +30,24 @@ The extension does not start LM Studio, stop LM Studio, or load models on your b
 
 ## Connection Modes
 
-Local and remote servers are handled the same way.
+Local and remote servers are handled the same way. The extension detects which API the server speaks:
+
+- **LM Studio** (native `/api/v1` API): models are listed with their load state and context length, and the extension loads or reloads models itself, with a larger context window when a request needs one.
+- **OpenAI-compatible servers** (only `/v1`): models come from `/v1/models` and chat goes through `/v1/chat/completions`. The server loads and unloads models on its own, so `modelIdleTtl` has no effect. Context length is read from `max_model_len`/`context_length` if the server reports it; otherwise `maxInputTokens` is used.
+
+### Using oMLX (or another OpenAI-compatible server)
+
+```jsonc
+"lmstudio-copilot-expansion.serverUrl": "http://localhost:8000", // no /v1 suffix
+"lmstudio-copilot-expansion.apiKey": "<the server's API key>"
+```
+
+Model IDs differ between servers, so update any `taskTypeModels` entries to the IDs the new server lists.
 
 Examples:
 
 - Local LM Studio server: `http://localhost:1234`
+- Local oMLX server: `http://localhost:8000`
 - Remote LM Studio server: `http://your-server:1234`
 - SSH tunnel to a remote server: `http://localhost:1234`
 
@@ -97,11 +108,11 @@ Select an LM Studio model in Copilot Chat and start chatting. The extension only
 
 - Tool calling for supported models exposed by the LM Studio API
 
-### LM Studio Auto
+### Chat Expansion Auto
 
-Pick "LM Studio Auto" in the model picker instead of a specific model, and the extension routes each new conversation to whichever backing model fits it best — a quick model for short edits, a coding-tuned model for general work, a large-context model for planning/synthesis, a vision model when images are attached, and so on. It asks a currently loaded model to classify the request (falling back to a cheap heuristic if none is loaded or classification fails), then reuses that same pick for the rest of the conversation rather than re-classifying on every turn, since switching LM Studio models mid-chat means an unload/reload that can take real time. It shows which model it routed to as a short note at the start of the first response. It draws from `taskTypeModels` when configured for a profile, otherwise falls back to the best-scoring available model for that profile. Disable with `lmstudio-copilot-expansion.enableAutoModel`.
+Pick "Chat Expansion Auto" in the model picker instead of a specific model, and the extension routes each new conversation to whichever backing model fits it best — a quick model for short edits, a coding-tuned model for general work, a large-context model for planning/synthesis, a vision model when images are attached, and so on. It asks a currently loaded model to classify the request (falling back to a cheap heuristic if none is loaded or classification fails), then reuses that same pick for the rest of the conversation rather than re-classifying on every turn, since switching LM Studio models mid-chat means an unload/reload that can take real time. It shows which model it routed to as a short note at the start of the first response. It draws from `taskTypeModels` when configured for a profile, otherwise falls back to the best-scoring available model for that profile. Disable with `lmstudio-copilot-expansion.enableAutoModel`.
 
-The active model is also made aware it can hand off the rest of the conversation itself, via a `mbt_lmstudio_switch_model` tool — only offered while "LM Studio Auto" is selected, never when you've pinned a specific model directly. If the model decides mid-conversation that a different profile fits better (e.g. it needs a bigger context window, or the remaining work is a much lighter follow-up), it can call the tool and the next response comes from the newly picked model.
+The active model is also made aware it can hand off the rest of the conversation itself, via a `mbt_lmstudio_switch_model` tool — only offered while "Chat Expansion Auto" is selected, never when you've pinned a specific model directly. If the model decides mid-conversation that a different profile fits better (e.g. it needs a bigger context window, or the remaining work is a much lighter follow-up), it can call the tool and the next response comes from the newly picked model.
 
 ### Image Generation
 

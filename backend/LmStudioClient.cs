@@ -141,6 +141,46 @@ public sealed class LmStudioClient
 
     // ── Connection check ──────────────────────────────────────────────────
 
+    // LM Studio exposes its native REST API under /api/v1 (model list with load state, load/unload).
+    // Other OpenAI-compatible servers (oMLX, mlx-lm, vLLM, llama.cpp server, ...) only serve /v1.
+    // We probe the native endpoint first and fall back to /v1/models when it's missing, remembering
+    // which flavor the configured server speaks so load/unload management can be skipped.
+    private const string NativeModelsPath = "/api/v1/models";
+    private const string OpenAiModelsPath = "/v1/models";
+    private volatile bool _openAiCompatOnly;
+
+    /// <summary>True when the configured server has no LM Studio native API and only speaks OpenAI /v1.</summary>
+    public bool IsOpenAiCompatOnly => _openAiCompatOnly;
+
+    private string ModelsPath => _openAiCompatOnly ? OpenAiModelsPath : NativeModelsPath;
+
+    private async Task<HttpResponseMessage> GetModelsResponseAsync(CancellationToken ct)
+    {
+        using (var req = BuildRequest(HttpMethod.Get, NativeModelsPath))
+        {
+            var resp = await _http.SendAsync(req, ct);
+            if (resp.StatusCode is not (System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.MethodNotAllowed))
+            {
+                if (resp.IsSuccessStatusCode && _openAiCompatOnly)
+                {
+                    Log("Server exposes the LM Studio native API; using /api/v1");
+                }
+                if (resp.IsSuccessStatusCode) _openAiCompatOnly = false;
+                return resp;
+            }
+            resp.Dispose();
+        }
+
+        using var fallbackReq = BuildRequest(HttpMethod.Get, OpenAiModelsPath);
+        var fallback = await _http.SendAsync(fallbackReq, ct);
+        if (fallback.IsSuccessStatusCode && !_openAiCompatOnly)
+        {
+            _logger.Info("[Client] Server has no LM Studio native API (/api/v1); using OpenAI-compatible /v1 endpoints. Model load/unload is left to the server.");
+            _openAiCompatOnly = true;
+        }
+        return fallback;
+    }
+
     public async Task<bool> CheckConnectionAsync()
     {
         var config = _getConfig();
@@ -148,9 +188,12 @@ public sealed class LmStudioClient
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            using var req = BuildRequest(HttpMethod.Get, "/api/v1/models");
-            using var resp = await _http.SendAsync(req, cts.Token);
+            using var resp = await GetModelsResponseAsync(cts.Token);
             Log($"Connection check: {(int)resp.StatusCode}");
+            if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            {
+                Err($"Server at {config.ServerUrl} rejected the API key (401). Check the apiKey setting.");
+            }
             return resp.IsSuccessStatusCode;
         }
         catch (Exception e)
@@ -165,12 +208,11 @@ public sealed class LmStudioClient
     public async Task<List<LmStudioModel>> GetModelsAsync()
     {
         var config = _getConfig();
-        Log($"Fetching models from {config.ServerUrl}/api/v1/models...");
+        Log($"Fetching models from {config.ServerUrl}{ModelsPath}...");
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(config.RequestTimeoutMs));
-            using var req = BuildRequest(HttpMethod.Get, "/api/v1/models");
-            using var resp = await _http.SendAsync(req, cts.Token);
+            using var resp = await GetModelsResponseAsync(cts.Token);
             if (!resp.IsSuccessStatusCode)
             {
                 throw new Exception($"{(int)resp.StatusCode} {resp.ReasonPhrase}");
@@ -211,10 +253,21 @@ public sealed class LmStudioClient
             }
             else if (raw?["data"] is JsonArray dataArr)
             {
-                models = dataArr.Deserialize<List<LmStudioModel>>(Protocol.JsonOptions) ?? new();
-                foreach (var m in models)
+                // OpenAI-compatible shape: { data: [{ id, owned_by, ... }] }. Servers add their own
+                // extras for context length (oMLX/vLLM: max_model_len, others: context_length).
+                models = new();
+                foreach (var node in dataArr.OfType<JsonObject>())
                 {
-                    m.Loaded ??= m.LoadedInstances is { Count: > 0 };
+                    var m = node.Deserialize<LmStudioModel>(Protocol.JsonOptions);
+                    if (m == null || string.IsNullOrEmpty(m.Id)) continue;
+                    var type = (string?)node["model_type"] ?? (string?)node["type"];
+                    if (type is "embedding" or "embeddings" or "reranker" or "rerank" or "stt" or "tts" or "audio") continue;
+                    m.Type ??= type;
+                    m.OwnedBy = (string?)node["owned_by"] ?? m.OwnedBy;
+                    m.MaxContextLength ??= ReadInt(node, "max_context_length", "max_model_len", "context_length", "context_window");
+                    // Plain OpenAI servers load models on demand, so treat every listed model as usable.
+                    m.Loaded ??= _openAiCompatOnly || m.LoadedInstances is { Count: > 0 };
+                    models.Add(m);
                 }
             }
             else
@@ -263,7 +316,7 @@ public sealed class LmStudioClient
         var serverReady = await CheckConnectionAsync();
         if (!serverReady)
         {
-            Err($"Cannot use model {modelId} because the LM Studio API server is unavailable");
+            Err($"Cannot use model {modelId} because the model server is unavailable");
             return false;
         }
 
@@ -271,8 +324,14 @@ public sealed class LmStudioClient
         var selected = models.FirstOrDefault(m => m.Id == modelId);
         if (selected == null)
         {
-            Err($"Selected model is not exposed by the LM Studio API: {modelId}");
+            Err($"Selected model is not exposed by the model server: {modelId}");
             return false;
+        }
+
+        if (_openAiCompatOnly)
+        {
+            // No load/unload API: the server loads the model itself on the first request.
+            return true;
         }
 
         var architectureMax = selected.MaxContextLength;
@@ -377,6 +436,15 @@ public sealed class LmStudioClient
         }
     }
 
+    private static int? ReadInt(JsonObject node, params string[] keys)
+    {
+        foreach (var key in keys)
+        {
+            if (node[key] is JsonValue v && v.TryGetValue<long>(out var n) && n > 0 && n <= int.MaxValue) return (int)n;
+        }
+        return null;
+    }
+
     // ── Streaming chat completion ─────────────────────────────────────────
 
     public void CancelRequest(string requestId)
@@ -422,7 +490,7 @@ public sealed class LmStudioClient
             body["reasoning_effort"] = config.ReasoningEffort;
             Log($"reasoning_effort={config.ReasoningEffort} (user setting)");
         }
-        if (config.ModelIdleTtl > 0)
+        if (config.ModelIdleTtl > 0 && !_openAiCompatOnly)
         {
             body["ttl"] = config.ModelIdleTtl;
         }
@@ -444,7 +512,7 @@ public sealed class LmStudioClient
             if (!resp.IsSuccessStatusCode)
             {
                 var text = await resp.Content.ReadAsStringAsync(cts.Token);
-                throw new Exception($"LM Studio API error: {(int)resp.StatusCode} - {text}");
+                throw new Exception($"Model server API error: {(int)resp.StatusCode} - {text}");
             }
         }
         finally
