@@ -1,32 +1,34 @@
 # GitHub Chat Expansion by MyBestTools
 
-Run local models inside VS Code Copilot Chat with streaming responses and tool calling — from LM Studio or any OpenAI-compatible server (oMLX, Ollama, vLLM, llama.cpp server, mlx-lm, ...).
+**Use your own local models in GitHub Copilot Chat.** GitHub Chat Expansion connects Copilot Chat in VS Code to a model server you run yourself: [LM Studio](https://lmstudio.ai), or any server with an OpenAI-compatible API such as oMLX, Ollama, vLLM, llama.cpp server or mlx-lm. Your models appear in the Copilot Chat model picker next to the built-in ones.
 
-Formerly *LM Studio Copilot Expansion*. Existing installs update in place and keep their settings: setting keys still use the `lmstudio-copilot-expansion.` prefix.
+Chats with these models are handled by the server you configure, which can be on your machine, on your home network, or reached through an SSH tunnel.
 
-## What it does
+> Formerly **LM Studio Copilot Expansion**. Existing installs update in place and keep their settings (setting keys still start with `lmstudio-copilot-expansion.`).
 
-- Adds LM Studio models to the Copilot Chat model picker
-- Streams responses directly into VS Code chat
-- Uses the same API-based connection flow for both local and remote LM Studio servers
+## Features
+
+- **Local models in Copilot Chat**: every chat model your server exposes is listed in the model picker, with its real context length when the server reports it.
+- **Streaming and tool calling**: responses stream into the chat, and models that support function calling can use Copilot's tools plus built-in file, search, codebase-index and terminal tools. The terminal tool can be turned off.
+- **Works with LM Studio and OpenAI-compatible servers**: the extension detects which API the server speaks. With LM Studio it also loads models on demand and reloads them with a bigger context window when a conversation needs one.
+- **Chat Expansion Auto**: an optional picker entry that sends each conversation to the best-fitting model (quick, coding, planning, tool use, review or vision) and can switch models mid-conversation.
+- **Home-network gating**: optionally activate only on your home network, so the extension doesn't try to reach your server from elsewhere.
 
 ## Requirements
 
-- VS Code 1.104.0 or later
-- [.NET 8 runtime](https://dotnet.microsoft.com/download/dotnet/8.0) installed and on `PATH` — the extension's chat/tool logic runs in a bundled `dotnet`-hosted backend process
-- LM Studio server accessible at the configured URL (default: `http://localhost:1234`)
-- At least one chat model already exposed by that LM Studio server
+- VS Code 1.104.0 or later with GitHub Copilot Chat
+- [.NET 8 runtime](https://dotnet.microsoft.com/download/dotnet/8.0) installed and on `PATH`. The extension's chat and tool logic runs in a bundled .NET backend process.
+- A running model server with at least one chat model: LM Studio (default `http://localhost:1234`) or an OpenAI-compatible server
 
 ## Quick Start
 
-1. Install this extension.
-2. Start LM Studio and make sure its API server is reachable.
-3. Load the model you want to use in LM Studio so it appears in the API model list.
-4. Open Copilot Chat.
-5. Pick an LM Studio model.
-6. Send a prompt.
+1. Install this extension and start your model server.
+2. Set `lmstudio-copilot-expansion.serverUrl` to the server's address, without `/v1`. LM Studio's default `http://localhost:1234` needs no change; for oMLX use `http://localhost:8000`.
+3. If the server requires an API key, set `lmstudio-copilot-expansion.apiKey`.
+4. Run **GitHub Chat Expansion: Check Server Connection** from the Command Palette.
+5. Open Copilot Chat, pick a model from the **Chat Expansion** group in the model picker, and send a prompt.
 
-The extension does not start LM Studio, stop LM Studio, or load models on your behalf. It only talks to the configured API endpoint.
+The extension doesn't start or stop your server. It only talks to the configured API endpoint.
 
 ## Connection Modes
 
@@ -86,27 +88,21 @@ Replace the model `id`, display `name`, and `url` with the values exposed by you
 
 Most users can leave the defaults alone. These are the settings that matter most:
 
-- `lmstudio-copilot-expansion.serverUrl`: LM Studio server URL (default: `http://localhost:1234`)
-- `lmstudio-copilot-expansion.apiKey`: API key used for LM Studio server authentication when required
-- `lmstudio-copilot-expansion.autoRefreshModels`: Refresh available models from the LM Studio API on startup
+- `lmstudio-copilot-expansion.serverUrl`: model server URL, without `/v1` (default: `http://localhost:1234`)
+- `lmstudio-copilot-expansion.apiKey`: API key sent as a Bearer token when the server requires one
+- `lmstudio-copilot-expansion.autoRefreshModels`: Refresh available models from the server on startup
 - `lmstudio-copilot-expansion.enableToolCalling`: Enable tool calling for supported models
 - `lmstudio-copilot-expansion.maxTools`: Limit the number of tools exposed per request
 - `lmstudio-copilot-expansion.logLevel`: Controls output logging verbosity. Default is `verbose`; set to `info`, `warning`, `error`, or `none`.
-- `lmstudio-copilot-expansion.homeSubnets`: CIDR ranges (e.g. `192.168.1.0/24`) that count as your "home" network. When set, the extension checks this machine's current IP addresses against these ranges on startup and skips activation entirely if none match, so it doesn't try to reach your LM Studio server when you're away from its network. Ignored when `serverUrl` points at `localhost`/`127.0.0.1`/`::1`, since a loopback server is reachable regardless of network. Leave empty (default) to always activate.
+- `lmstudio-copilot-expansion.homeSubnets`: CIDR ranges (e.g. `192.168.1.0/24`) that count as your "home" network. When set, the extension checks this machine's current IP addresses against these ranges on startup and skips activation entirely if none match, so it doesn't try to reach your model server when you're away from its network. Ignored when `serverUrl` points at `localhost`/`127.0.0.1`/`::1`, since a loopback server is reachable regardless of network. Leave empty (default) to always activate.
 
 ## Commands
 
-- `LM Studio: Refresh Available Models`
-- `LM Studio: Review Suggested Model Config`
-- `LM Studio: Check Server Connection`
-
-## Usage
-
-Select an LM Studio model in Copilot Chat and start chatting. The extension only uses models currently exposed by the configured LM Studio API server.
+- `GitHub Chat Expansion: Refresh Available Models`
+- `GitHub Chat Expansion: Review Suggested Model Config`
+- `GitHub Chat Expansion: Check Server Connection`
 
 ## Optional Features
-
-- Tool calling for supported models exposed by the LM Studio API
 
 ### Chat Expansion Auto
 
@@ -122,20 +118,20 @@ Image generation is not built into this extension — configure it server-side a
 
 ### Models not appearing
 
-- Make sure LM Studio is running
-- Make sure the target model is loaded and visible through the LM Studio API server
-- Check `lmstudio-copilot-expansion.serverUrl`
-- Run `LM Studio: Check Server Connection`
+- Make sure the model server is running
+- With LM Studio, make sure its API server is enabled and the model is downloaded
+- Check `lmstudio-copilot-expansion.serverUrl` (no `/v1` suffix) and `lmstudio-copilot-expansion.apiKey`
+- Run `GitHub Chat Expansion: Check Server Connection`. If the GitHub Chat Expansion output channel reports a 401, the API key is wrong.
 
 ### Slow responses
 
-- LM Studio performance depends on your hardware and the model size
+- Speed depends on your hardware and the model size
 - Consider using a smaller/faster model
 - Increase the timeout in settings if needed
 
 ## Development
 
-The extension itself (chat provider/tool registration, VS Code UI) is TypeScript in `src/`. All LM Studio API, tool-calling, and model-scoring logic lives in the C# backend under `backend/`, which the extension spawns as a child process and talks to over stdio (see `backend/Program.cs` and `src/backend-process.ts` for the protocol). Building the extension always rebuilds and republishes that backend alongside the TypeScript bundle.
+The extension itself (chat provider/tool registration, VS Code UI) is TypeScript in `src/`. All model server API, tool-calling, and model-scoring logic lives in the C# backend under `backend/`, which the extension spawns as a child process and talks to over stdio (see `backend/Program.cs` and `src/backend-process.ts` for the protocol). Building the extension always rebuilds and republishes that backend alongside the TypeScript bundle.
 
 ```bash
 # Install dependencies

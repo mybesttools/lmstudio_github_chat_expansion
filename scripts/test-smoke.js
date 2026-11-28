@@ -20,6 +20,7 @@ const expectedToolIds = [
   'mbt_lmstudio_list_directory',
   'mbt_lmstudio_search_files',
   'mbt_lmstudio_get_codebase_index',
+  'mbt_lmstudio_switch_model',
 ];
 
 function readContributionNames(sectionName) {

@@ -3,7 +3,7 @@
   "name": "lmstudio-copilot-expansion",
   "displayName": "GitHub Chat Expansion",
   "description": "Run local models from LM Studio or any OpenAI-compatible server (oMLX, Ollama, vLLM, llama.cpp) inside VS Code Copilot Chat with streaming responses and tool calling.",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "publisher": "my-best-tools",
   "repository": "https://github.com/mybesttools/lmstudio_github_chat_expansion",
   "license": "GNU GENERAL PUBLIC LICENSE Version 3",

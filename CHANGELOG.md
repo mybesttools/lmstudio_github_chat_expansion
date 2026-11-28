@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.4.1] - 2026-11-28
+
+### Changed
+
+Rewrote the Marketplace introduction and README for the GitHub Chat Expansion name and OpenAI-compatible server support, with a feature overview and a quick start that covers both LM Studio and servers like oMLX. Command names and troubleshooting steps in the README now match the extension.
+
 ## [1.4.0] - 2026-11-28
 
 ### Added
