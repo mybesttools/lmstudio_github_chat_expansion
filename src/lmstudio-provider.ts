@@ -9,7 +9,7 @@ interface LMStudioModelInfo extends vscode.LanguageModelChatInformation {
 }
 
 /**
- * VS Code-facing shell for the LM Studio chat provider. All business logic (model advertising,
+ * VS Code-facing shell for the chat provider. All business logic (model advertising,
  * task-profile scoring/advisories, tool budgeting, message normalization, HTTP/SSE handling)
  * lives in the C# backend (backend/ChatOrchestrator.cs, backend/LmStudioClient.cs) — this class's
  * only job is translating between vscode.LanguageModelChatProvider's types and the backend's

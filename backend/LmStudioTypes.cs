@@ -23,7 +23,7 @@ public sealed class LmStudioConfig
     public Dictionary<string, string> TaskTypeModels { get; set; } = new();
 
     public bool EnableTerminalTool { get; set; } = true;
-    public string TerminalToolName { get; set; } = "LM Studio Tool Terminal";
+    public string TerminalToolName { get; set; } = "Chat Expansion Terminal";
     public int TerminalToolTimeoutMs { get; set; } = 30000;
 }
 

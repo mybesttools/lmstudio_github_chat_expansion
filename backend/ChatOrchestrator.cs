@@ -41,19 +41,24 @@ public sealed class ChatOrchestrator
     // available VRAM and crash the inference backend mid-generation.
     private const int ContextReserveCap = 4096;
 
-    // Virtual model id for "LM Studio Auto": not backed by one fixed model. ChatStreamAsync
+    // Virtual model id for "Chat Expansion Auto": not backed by one fixed model. ChatStreamAsync
     // resolves the real backing model per conversation (see ResolveAutoModelIdAsync) instead of
     // reading AdvertisedModel.LmstudioModelId directly.
     private const string AutoModelId = "lmstudio-auto";
 
-    // Marks the start of the routing note re-injected into chat history by "LM Studio Auto" so a
+    // Marks the start of the routing note re-injected into chat history by "Chat Expansion Auto" so a
     // later turn in the same conversation can find its own prior pick (FindLatestRoutedModelId)
     // and stick with it instead of re-classifying and potentially reload-thrashing every message.
-    private static readonly Regex AutoRoutedRe = new(@"^\[LM Studio Auto → (\S+)\]", RegexOptions.Compiled);
+    // The "LM Studio" prefixes are what versions before 1.4.3 wrote, still matched so existing
+    // conversations keep their routing.
+    private static readonly Regex AutoRoutedRe = new(@"^\[(?:Chat Expansion|LM Studio) Auto → (\S+)\]", RegexOptions.Compiled);
 
     // Marks a mbt_lmstudio_switch_model tool result (see InvokeSwitchModelTool), letting the
     // model itself hand the rest of an Auto-routed conversation off to a different profile/model.
-    private static readonly Regex SwitchModelRe = new(@"\[LM Studio switched to (\S+)\]", RegexOptions.Compiled);
+    private static readonly Regex SwitchModelRe = new(@"\[(?:Chat Expansion|LM Studio) switched to (\S+)\]", RegexOptions.Compiled);
+
+    private const string AdvisorMarker = "[Chat Expansion advisor]";
+    private const string LegacyAdvisorMarker = "[LM Studio advisor]";
 
     private readonly LmStudioClient _client;
     private readonly Logger _logger;
@@ -330,10 +335,14 @@ public sealed class ChatOrchestrator
         _ => "",
     };
 
-    private string? GetProfileRecommendation(string profileKey)
+    /// <summary>
+    /// "Label (Model)" for a configured profile, or null when it isn't configured or is backed by
+    /// excludeModelId: recommending a profile that runs the model already in use changes nothing.
+    /// </summary>
+    private string? GetProfileRecommendation(string profileKey, string? excludeModelId = null)
     {
         var profile = GetTaskProfiles().FirstOrDefault(p => p.Key == profileKey);
-        if (profile == default) return null;
+        if (profile == default || profile.ModelId == excludeModelId) return null;
         var model = GetModelById(profile.ModelId);
         return model == null ? null : $"{TaskProfileLabels[profileKey]} ({GetDisplayName(model)})";
     }
@@ -544,7 +553,8 @@ public sealed class ChatOrchestrator
     // ──────────────────────────────────────────────────────────────────────
 
     private static bool ConversationAlreadyAdvised(List<ChatMessage> messages) =>
-        messages.Any(m => m.Role == "assistant" && ExtractMessageText(m).StartsWith("[LM Studio advisor]", StringComparison.Ordinal));
+        messages.Any(m => m.Role == "assistant" && ExtractMessageText(m) is var t &&
+            (t.StartsWith(AdvisorMarker, StringComparison.Ordinal) || t.StartsWith(LegacyAdvisorMarker, StringComparison.Ordinal)));
 
     private string? BuildModelAdvisory(AdvertisedModel selected, LmStudioModel? backing, List<ChatMessage> messages, ChatModelOptions? modelOptions, List<ChatTool>? selectedTools)
     {
@@ -567,13 +577,15 @@ public sealed class ChatOrchestrator
         if (imageCount > 0 && backing.Capabilities?.Vision != true)
         {
             warnings.Add($"This request includes {imageCount} image input{(imageCount == 1 ? "" : "s")}, but {GetDisplayName(backing)} does not advertise vision support.");
-            if (GetProfileRecommendation("vision") is { } vp) recommendations.Add($"Use the {vp} profile for image-based tasks.");
+            if (GetProfileRecommendation("vision", backing.Id) is { } vp) recommendations.Add($"Use the {vp} profile for image-based tasks.");
         }
 
-        if (isComplexTask && toolCount >= 8 && backing.Capabilities?.TrainedForToolUse != true)
+        // Only when the server says so: OpenAI-compatible servers don't report tool-use training,
+        // and warning about every model there is noise.
+        if (isComplexTask && toolCount >= 8 && backing.Capabilities?.TrainedForToolUse == false)
         {
             warnings.Add($"{GetDisplayName(backing)} does not advertise tool-use training, but this request still exposes {toolCount} tools.");
-            if (GetProfileRecommendation("toolUse") is { } tp) recommendations.Add($"Use the {tp} profile for tool-heavy requests.");
+            if (GetProfileRecommendation("toolUse", backing.Id) is { } tp) recommendations.Add($"Use the {tp} profile for tool-heavy requests.");
         }
 
         if (contextLimit > 0 && approxTokens > contextLimit * 0.7)
@@ -585,25 +597,30 @@ public sealed class ChatOrchestrator
         if (isSimpleTask && modelSizeB is >= 30)
         {
             warnings.Add($"{GetDisplayName(backing)} looks oversized for this simple request ({modelSizeB.Value:F1}B-class model on a low-complexity task).");
-            if (GetProfileRecommendation("quick") is { } qp) recommendations.Add($"Use the {qp} profile for quick edits, lookups, and short responses.");
+            if (GetProfileRecommendation("quick", backing.Id) is { } qp) recommendations.Add($"Use the {qp} profile for quick edits, lookups, and short responses.");
         }
 
         if (isComplexTask && modelSizeB is <= 10)
         {
             warnings.Add($"{GetDisplayName(backing)} may be undersized for this more complex request ({modelSizeB.Value:F1}B-class model with {toolCount} tools and about {approxTokens:N0} tokens).");
-            if (GetProfileRecommendation("planning") is { } pp) recommendations.Add($"Use the {pp} profile for larger synthesis, architecture, or long-context work.");
+            if (GetProfileRecommendation("planning", backing.Id) is { } pp) recommendations.Add($"Use the {pp} profile for larger synthesis, architecture, or long-context work.");
         }
 
         var quickRec = GetProfileRecommendation("quick");
         var planningRec = GetProfileRecommendation("planning");
-        if (isComplexTask && quickRec != null && planningRec != null)
+        var profiles = GetTaskProfiles();
+        var quickId = profiles.FirstOrDefault(p => p.Key == "quick").ModelId;
+        var planningId = profiles.FirstOrDefault(p => p.Key == "planning").ModelId;
+        // Only worth suggesting when it would actually split work across two different models,
+        // and only alongside a real warning rather than on every complex request by itself.
+        if (isComplexTask && warnings.Count > 0 && quickRec != null && planningRec != null && quickId != planningId)
         {
             recommendations.Add($"Consider splitting the workflow: use {quickRec} for search/tool steps, then {planningRec} for synthesis or final answers.");
         }
 
         if (warnings.Count == 0 && recommendations.Count == 0) return null;
 
-        var lines = new List<string> { "[LM Studio advisor]" };
+        var lines = new List<string> { AdvisorMarker };
         lines.AddRange(warnings.Select(w => $"- {w}"));
         lines.AddRange(recommendations.Select(r => $"- {r}"));
         return string.Join('\n', lines) + "\n\n";
@@ -683,7 +700,7 @@ public sealed class ChatOrchestrator
     }
 
     // ──────────────────────────────────────────────────────────────────────
-    // LM Studio Auto: per-conversation task-profile routing
+    // Chat Expansion Auto: per-conversation task-profile routing
     // ──────────────────────────────────────────────────────────────────────
 
     /// <summary>
@@ -718,7 +735,7 @@ public sealed class ChatOrchestrator
         return SelectSuggestedModel(profileKey)?.Id;
     }
 
-    /// <summary>Implements mbt_lmstudio_switch_model — only ever offered to the model when LM Studio Auto is selected (see the availableTools filter in ChatStreamAsync).</summary>
+    /// <summary>Implements mbt_lmstudio_switch_model — only ever offered to the model when Chat Expansion Auto is selected (see the availableTools filter in ChatStreamAsync).</summary>
     public string InvokeSwitchModelTool(JsonObject input)
     {
         var profileKey = input["profile"]?.GetValue<string>()?.Trim() ?? "";
@@ -735,10 +752,10 @@ public sealed class ChatOrchestrator
 
         var model = GetModelById(modelId)!;
         var reason = input["reason"]?.GetValue<string>()?.Trim();
-        Log($"LM Studio Auto: model requested a switch to {TaskProfileLabels[profileKey]} ({GetDisplayName(model)})" +
+        Log($"Chat Expansion Auto: model requested a switch to {TaskProfileLabels[profileKey]} ({GetDisplayName(model)})" +
             (string.IsNullOrEmpty(reason) ? "" : $" — {reason}"));
 
-        return $"[LM Studio switched to {modelId}] Switched to {TaskProfileLabels[profileKey]} ({GetDisplayName(model)}). " +
+        return $"[Chat Expansion switched to {modelId}] Switched to {TaskProfileLabels[profileKey]} ({GetDisplayName(model)}). " +
                "This and all following responses in this conversation will use that model.";
     }
 
@@ -791,7 +808,7 @@ public sealed class ChatOrchestrator
         }
         catch (Exception e)
         {
-            Warn($"LM Studio Auto classification request failed, falling back to heuristic: {e.Message}");
+            Warn($"Chat Expansion Auto classification request failed, falling back to heuristic: {e.Message}");
             return HeuristicClassifyProfile(messages, tools);
         }
 
@@ -799,11 +816,11 @@ public sealed class ChatOrchestrator
         var key = match.Success ? match.Groups[1].Value.ToLowerInvariant() : "";
         if (TaskProfileKeys.Contains(key)) return key;
 
-        Warn($"LM Studio Auto classification returned an unrecognized profile ({(text.Length > 120 ? text[..120] : text)}); falling back to heuristic.");
+        Warn($"Chat Expansion Auto classification returned an unrecognized profile ({(text.Length > 120 ? text[..120] : text)}); falling back to heuristic.");
         return HeuristicClassifyProfile(messages, tools);
     }
 
-    /// <summary>Resolves the "LM Studio Auto" virtual selection to a concrete model id for this request, reusing a prior pick from earlier in the same conversation when one exists.</summary>
+    /// <summary>Resolves the "Chat Expansion Auto" virtual selection to a concrete model id for this request, reusing a prior pick from earlier in the same conversation when one exists.</summary>
     private async Task<(string ModelId, string? Note)> ResolveAutoModelIdAsync(List<ChatMessage> messages, List<ToolSchema>? tools, CancellationToken ct)
     {
         var routed = FindLatestRoutedModelId(messages);
@@ -816,11 +833,11 @@ public sealed class ChatOrchestrator
         var modelId = ResolveProfileModelId(profileKey);
         if (modelId == null)
         {
-            throw new Exception("LM Studio Auto could not find any available model to route this request to.");
+            throw new Exception("Chat Expansion Auto could not find any available model to route this request to.");
         }
 
         var model = GetModelById(modelId)!;
-        var note = $"[LM Studio Auto → {modelId}] Routed to {TaskProfileLabels[profileKey]} ({GetDisplayName(model)}) for this conversation.\n\n";
+        var note = $"[Chat Expansion Auto → {modelId}] Routed to {TaskProfileLabels[profileKey]} ({GetDisplayName(model)}) for this conversation.\n\n";
         return (modelId, note);
     }
 
@@ -845,7 +862,7 @@ public sealed class ChatOrchestrator
         }
 
         // mbt_lmstudio_switch_model lets the model hand the rest of the conversation off to a
-        // better-fitting model — only meaningful (and only offered) under LM Studio Auto, since a
+        // better-fitting model — only meaningful (and only offered) under Chat Expansion Auto, since a
         // directly-pinned model selection should stay pinned rather than silently answering from
         // somewhere else while the picker still shows the original pick.
         var availableTools = selected.Id == AutoModelId
@@ -864,7 +881,7 @@ public sealed class ChatOrchestrator
         }
 
         Log($"Chat request for {modelId} | {request.Messages.Count} messages | {availableTools?.Count ?? 0} tools" +
-            (selected.Id == AutoModelId ? " (via LM Studio Auto)" : ""));
+            (selected.Id == AutoModelId ? " (via Chat Expansion Auto)" : ""));
 
         var config = _getConfig();
         var outputReserveEstimate = Math.Min(request.ModelOptions?.MaxOutputTokens ?? config.MaxOutputTokens, ContextReserveCap);

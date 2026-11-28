@@ -41,7 +41,7 @@ export function createTerminalTool(backend: BackendProcess, logger: Logger): vsc
       logger.verbose(`[run_in_terminal] cwd=${cwd}  cmd=${command}`);
 
       const config = vscode.workspace.getConfiguration(CONFIG_SECTION);
-      const terminalName = config.get<string>('terminalToolName', 'LM Studio Tool Terminal');
+      const terminalName = config.get<string>('terminalToolName', 'Chat Expansion Terminal');
       const existing = vscode.window.terminals.find((t) => t.name === terminalName && t.exitStatus === undefined);
       const terminal = existing ?? vscode.window.createTerminal({ name: terminalName });
       terminal.show(true);

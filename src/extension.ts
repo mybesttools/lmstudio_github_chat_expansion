@@ -40,7 +40,7 @@ function buildBackendConfig(): BackendConfig {
     enableAutoModel: config.get<boolean>('enableAutoModel', true),
     taskTypeModels: config.get<Record<string, string>>('taskTypeModels', {}),
     enableTerminalTool: config.get<boolean>('enableTerminalTool', true),
-    terminalToolName: config.get<string>('terminalToolName', 'LM Studio Tool Terminal'),
+    terminalToolName: config.get<string>('terminalToolName', 'Chat Expansion Terminal'),
     terminalToolTimeoutMs: config.get<number>('terminalToolTimeout', 30000),
     logLevel: config.get<string>('logLevel', 'verbose'),
   };

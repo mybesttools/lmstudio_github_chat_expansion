@@ -18,8 +18,8 @@ interface SwitchModelInput {
 }
 
 /**
- * Only actually offered to the model when "LM Studio Auto" is selected — the backend filters it
- * out of the tools sent to LM Studio otherwise (see the availableTools filter in
+ * Only actually offered to the model when "Chat Expansion Auto" is selected — the backend filters it
+ * out of the tools sent to the model server otherwise (see the availableTools filter in
  * ChatOrchestrator.ChatStreamAsync), so a directly-pinned model selection stays pinned.
  */
 export function createSwitchModelTool(backend: BackendProcess, logger: Logger): vscode.LanguageModelTool<SwitchModelInput> {

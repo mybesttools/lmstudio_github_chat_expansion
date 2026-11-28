@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.4.3] - 2026-11-28
+
+### Changed
+
+Text the extension writes into chat now uses the new name: the routing note is `[Chat Expansion Auto → model]`, model hand-offs say `[Chat Expansion switched to model]`, and advisories start with `[Chat Expansion advisor]`. Conversations started on earlier versions keep their routing, because the old `LM Studio` markers are still recognized. The default terminal for the terminal tool is now called "Chat Expansion Terminal"; a name you set yourself is kept.
+
+### Fixed
+
+The per-request model advisor no longer recommends a profile that runs the model already in use (for example "use Tool Use (Ornith)" while Ornith is answering). It no longer warns that a model "does not advertise tool-use training" when the server simply doesn't report that, which was every model on OpenAI-compatible servers. The "consider splitting the workflow" tip now only appears alongside a real warning, and only when the quick and planning profiles use different models.
+
 ## [1.4.2] - 2026-11-28
 
 ### Fixed
