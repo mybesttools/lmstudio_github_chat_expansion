@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.4.2] - 2026-11-28
+
+### Fixed
+
+On oMLX, models too large for the server's current memory ceiling are no longer suggested for task profiles or picked by "Chat Expansion Auto". Previously the extension had no size information for OpenAI-compatible servers and could recommend a model that fails with a 507 "does not fit" error. The extension now reads oMLX's `/v1/models/status` for each model's memory footprint, real loaded state and the current memory ceiling, logs which models are too large, and keeps them in the model picker without routing to them. Other OpenAI-compatible servers are unaffected. Models that oMLX reports as vision models (`vlm`) are now advertised as accepting images.
+
+Activation no longer waits on the startup task-profile config check. When that check suggested a different config, activation waited for a model call and a modal dialog before finishing.
+
+### Changed
+
+The live test (`npm run test:live`) works against OpenAI-compatible servers and sends a prompt to every model behind a configured task profile. `@vscode/test-electron` is upgraded to 3.1.0, which can launch VS Code 1.110 and later.
+
 ## [1.4.1] - 2026-11-28
 
 ### Changed

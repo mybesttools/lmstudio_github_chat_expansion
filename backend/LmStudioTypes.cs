@@ -63,6 +63,14 @@ public sealed class LmStudioModel
     public string? Architecture { get; set; }
     public int? MaxContextLength { get; set; }
     public ModelCapabilities? Capabilities { get; set; }
+
+    /// <summary>
+    /// False when the server reports the model can't be loaded in the memory currently available
+    /// (oMLX's /v1/models/status). Null when the server doesn't say. Such models stay in the picker
+    /// but are never suggested for task profiles or picked by auto routing.
+    /// </summary>
+    [JsonIgnore]
+    public bool? FitsInMemory { get; set; }
 }
 
 /// <summary>Raw shape from LM Studio's /api/v1/models endpoint (uses "key" instead of "id", snake_case fields).</summary>

@@ -102,6 +102,9 @@ public sealed class ChatOrchestrator
 
     private LmStudioModel? GetModelById(string modelId) => _availableModels.FirstOrDefault(m => m.Id == modelId);
 
+    /// <summary>Models that can actually be loaded right now: excludes ones the server says don't fit in memory.</summary>
+    private IEnumerable<LmStudioModel> LoadableModels => _availableModels.Where(m => m.FitsInMemory != false);
+
     private List<(string Key, string ModelId)> GetTaskProfiles()
     {
         var config = _getConfig();
@@ -309,8 +312,7 @@ public sealed class ChatOrchestrator
 
     private LmStudioModel? SelectSuggestedModel(string profileKey)
     {
-        if (_availableModels.Count == 0) return null;
-        return _availableModels
+        return LoadableModels
             .OrderByDescending(m => ScoreModelForProfile(profileKey, m))
             .ThenBy(GetDisplayName, StringComparer.Ordinal)
             .ThenBy(m => m.Id, StringComparer.Ordinal)
@@ -338,7 +340,7 @@ public sealed class ChatOrchestrator
 
     private LmStudioModel? SelectAdvisorModel()
     {
-        var loaded = _availableModels.Where(m => m.Loaded == true).ToList();
+        var loaded = LoadableModels.Where(m => m.Loaded == true).ToList();
         if (loaded.Count == 0) return null;
         return loaded
             .OrderByDescending(m => GetModelSizeBillions(m) ?? 0)
@@ -348,12 +350,13 @@ public sealed class ChatOrchestrator
 
     private static string DescribeModelForAdvisor(LmStudioModel model)
     {
-        var sizeB = GetModelSizeBillions(model);
+        var paramsB = ParseModelSizeBillions(model);
         var parts = new List<string>
         {
             $"id: {model.Id}",
         };
-        if (sizeB != null) parts.Add($"~{sizeB.Value:F1}B params");
+        if (paramsB != null) parts.Add($"~{paramsB.Value:F1}B params");
+        if (model.SizeBytes is > 0) parts.Add($"~{model.SizeBytes.Value / 1e9:F1} GB");
         if (model.MaxContextLength is > 0) parts.Add($"{model.MaxContextLength} ctx");
         if (model.Capabilities?.Vision == true) parts.Add("vision");
         if (model.Capabilities?.TrainedForToolUse == true) parts.Add("tool-use trained");
@@ -363,7 +366,7 @@ public sealed class ChatOrchestrator
 
     private async Task<Dictionary<string, string>?> RequestAdvisorPicksAsync(LmStudioModel advisor, string[] keys)
     {
-        var catalog = string.Join('\n', _availableModels.Select(DescribeModelForAdvisor));
+        var catalog = string.Join('\n', LoadableModels.Select(DescribeModelForAdvisor));
         var profiles = string.Join('\n', keys.Select(k => $"- \"{k}\": {TaskProfileDescriptions[k]}"));
 
         var prompt = string.Join('\n',
@@ -406,7 +409,7 @@ public sealed class ChatOrchestrator
         foreach (var key in keys)
         {
             var value = parsed[key]?.GetValue<string>()?.Trim();
-            if (!string.IsNullOrEmpty(value) && GetModelById(value) != null)
+            if (!string.IsNullOrEmpty(value) && GetModelById(value) is { FitsInMemory: not false })
             {
                 picks[key] = value;
             }
@@ -711,7 +714,7 @@ public sealed class ChatOrchestrator
     private string? ResolveProfileModelId(string profileKey)
     {
         var configured = GetConfiguredTaskTypeModels();
-        if (configured.TryGetValue(profileKey, out var id) && GetModelById(id) != null) return id;
+        if (configured.TryGetValue(profileKey, out var id) && GetModelById(id) is { FitsInMemory: not false }) return id;
         return SelectSuggestedModel(profileKey)?.Id;
     }
 

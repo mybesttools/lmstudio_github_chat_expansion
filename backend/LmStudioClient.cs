@@ -265,9 +265,19 @@ public sealed class LmStudioClient
                     m.Type ??= type;
                     m.OwnedBy = (string?)node["owned_by"] ?? m.OwnedBy;
                     m.MaxContextLength ??= ReadInt(node, "max_context_length", "max_model_len", "context_length", "context_window");
+                    if (type is "vlm" or "vision")
+                    {
+                        m.Capabilities ??= new ModelCapabilities();
+                        m.Capabilities.Vision ??= true;
+                    }
                     // Plain OpenAI servers load models on demand, so treat every listed model as usable.
                     m.Loaded ??= _openAiCompatOnly || m.LoadedInstances is { Count: > 0 };
                     models.Add(m);
+                }
+
+                if (_openAiCompatOnly)
+                {
+                    await EnrichFromServerStatusAsync(models, cts.Token);
                 }
             }
             else
@@ -434,6 +444,64 @@ public sealed class LmStudioClient
         {
             Warn($"Unload request failed for instance {instanceId}: {e.Message}");
         }
+    }
+
+    /// <summary>
+    /// Plain OpenAI /v1/models carries no size or load state. oMLX additionally serves
+    /// /v1/models/status with each model's estimated memory footprint, whether it's loaded, and
+    /// the memory ceiling it can load into right now. Best-effort: other servers just 404 here.
+    /// </summary>
+    private async Task EnrichFromServerStatusAsync(List<LmStudioModel> models, CancellationToken ct)
+    {
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            using var req = BuildRequest(HttpMethod.Get, "/v1/models/status");
+            using var resp = await _http.SendAsync(req, timeout.Token);
+            if (!resp.IsSuccessStatusCode) return;
+
+            var status = await resp.Content.ReadFromJsonAsync<JsonNode>(cancellationToken: timeout.Token) as JsonObject;
+            if (status?["models"] is not JsonArray statusModels) return;
+
+            var ceiling = ReadLong(status, "final_ceiling");
+            var byId = statusModels.OfType<JsonObject>()
+                .Where(n => n["id"] is JsonValue)
+                .GroupBy(n => (string)n["id"]!)
+                .ToDictionary(g => g.Key, g => g.First());
+
+            foreach (var m in models)
+            {
+                if (!byId.TryGetValue(m.Id, out var s)) continue;
+
+                var size = ReadLong(s, "resident_estimated_size", "estimated_size", "actual_size");
+                if (size.HasValue) m.SizeBytes = size;
+                if (s["loaded"] is JsonValue lv && lv.TryGetValue<bool>(out var loaded)) m.Loaded = loaded;
+                m.MaxContextLength ??= ReadInt(s, "model_context_length", "max_context_window");
+                if (size.HasValue && ceiling.HasValue) m.FitsInMemory = size.Value <= ceiling.Value;
+            }
+
+            var tooBig = models.Where(m => m.FitsInMemory == false).ToList();
+            if (tooBig.Count > 0)
+            {
+                Warn($"Too large for the server's current memory ceiling ({ceiling / 1e9:F1} GB), so never suggested or auto-routed: " +
+                     string.Join(", ", tooBig.Select(m => $"{m.Id} ({m.SizeBytes / 1e9:F1} GB)")));
+            }
+        }
+        catch (Exception e)
+        {
+            Log($"No /v1/models/status details from server: {e.Message}");
+        }
+    }
+
+    private static long? ReadLong(JsonObject node, params string[] keys)
+    {
+        foreach (var key in keys)
+        {
+            if (node[key] is JsonValue v && v.TryGetValue<long>(out var n) && n > 0) return n;
+            if (node[key] is JsonValue d && d.TryGetValue<double>(out var x) && x > 0) return (long)x;
+        }
+        return null;
     }
 
     private static int? ReadInt(JsonObject node, params string[] keys)

@@ -254,7 +254,11 @@ export async function activate(context: vscode.ExtensionContext) {
   // Verify per-task models are configured; if not (or the model list changed
   // enough to make the current picks a poor fit), suggest a config. Only
   // shown once ever — see reviewSuggestedModelConfig's `auto` handling.
-  await reviewSuggestedModelConfig(false, logger, true);
+  // Not awaited: it may wait on a model call and a modal dialog, and activation
+  // shouldn't block (or fail) on either.
+  void reviewSuggestedModelConfig(false, logger, true).catch((error) => {
+    logger.warn(`Startup task-profile config check failed: ${error}`);
+  });
 
   logger.info(`GitHub Chat Expansion activated v${context.extension.packageJSON.version}`);
 }
